@@ -13,19 +13,21 @@ class Jarvis : Form {
  const string Config=@"Software\JarvisVoice", Run=@"Software\Microsoft\Windows\CurrentVersion\Run";
  const string Lib="libvosk.dll";
  [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern IntPtr vosk_model_new(string path);
+ [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern IntPtr vosk_recognizer_new(IntPtr model,float rate);
  [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern IntPtr vosk_recognizer_new_grm(IntPtr model,float rate,byte[] grammar);
  [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern int vosk_recognizer_accept_waveform(IntPtr r,byte[] buf,int len);
  [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern IntPtr vosk_recognizer_result(IntPtr r);
  [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern void vosk_recognizer_reset(IntPtr r);
  [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern void vosk_recognizer_free(IntPtr r);
  [DllImport(Lib,CallingConvention=CallingConvention.Cdecl)] static extern void vosk_model_free(IntPtr m);
- readonly string[] names={"калькулятор","блокнот","браузер","ютуб","телеграм","гугл"};
- readonly string[] targets={Path.Combine(Environment.SystemDirectory,"calc.exe"),Path.Combine(Environment.SystemDirectory,"notepad.exe"),"https://www.google.com/","https://www.youtube.com/","https://web.telegram.org/","https://www.google.com/"};
+ readonly string[] names={"калькулятор","блокнот","браузер","ютуб","телеграм","гугл","шахматы"};
+ readonly string[] aliases={"калькулятор|calculator","блокнот|notepad","браузер|интернет","ютуб|ютьюб|youtube","телеграмм?|telegram","гугл[ае]?|google|карты|maps","шахмат(?:ы|ах|ами|ную|ная)?|chess(?:\\.com)?"};
+ readonly string[] targets={Path.Combine(Environment.SystemDirectory,"calc.exe"),Path.Combine(Environment.SystemDirectory,"notepad.exe"),"https://www.google.com/","https://www.youtube.com/","https://web.telegram.org/","https://www.google.com/","https://www.chess.com/"};
  readonly RegistryKey prefs=Registry.CurrentUser.CreateSubKey(Config);
  readonly NotifyIcon tray=new NotifyIcon();
  readonly Button mic=new Button();
  readonly Label status=new Label();
- readonly CheckBox[] permissions=new CheckBox[6];
+ readonly CheckBox[] permissions=new CheckBox[7];
  readonly object gate=new object();
  readonly Timer timeout=new Timer{Interval=9000};
  readonly MenuItem pause=new MenuItem();
@@ -55,14 +57,14 @@ class Jarvis : Form {
   Put(new Label(),"Скажите «Джарвис». После ответа «Да, слушаю» произнесите, например, «Открой блокнот». Звук обрабатывается на ПК и не сохраняется.",26,109,416,72);
   Put(mic,"Включить микрофон",26,190,416,43);mic.FlatStyle=FlatStyle.Flat;mic.FlatAppearance.BorderSize=0;mic.BackColor=Color.RoyalBlue;mic.Click+=Toggle;
   Put(new Label(),"Разрешить открывать голосом",26,251,410,26);
-  string[] labels={"Калькулятор","Блокнот","Браузер","YouTube","Telegram Web","Google"};
+  string[] labels={"Калькулятор","Блокнот","Браузер","YouTube","Telegram Web","Google","Chess.com"};
   for(int i=0;i<names.Length;i++){
    int j=i;var box=Put(new CheckBox(),labels[i],26+212*(i%2),282+32*(i/2),205,28);permissions[i]=box;box.Checked=Saved(names[i]);box.CheckedChanged+=delegate{Save(names[j],box.Checked);};
   }
-  var start=Put(new CheckBox(),"Запускать при входе в Windows",26,389,416,28);
+  var start=Put(new CheckBox(),"Запускать при входе в Windows",26,410,416,28);
   using(var key=Registry.CurrentUser.CreateSubKey(Run))start.Checked=key.GetValue("JarvisVoice")!=null;
   start.CheckedChanged+=delegate{using(var key=Registry.CurrentUser.CreateSubKey(Run)){if(start.Checked)key.SetValue("JarvisVoice","\""+Application.ExecutablePath+"\" /tray");else key.DeleteValue("JarvisVoice",false);}};
-  Put(new Label{ForeColor=Color.LightSteelBlue},"Крестик сворачивает окно в трей. Для остановки выберите «Выход» в меню значка рядом с часами.",26,435,418,57);
+  Put(new Label{ForeColor=Color.LightSteelBlue},"Крестик сворачивает окно в трей. Для остановки выберите «Выход» в меню значка рядом с часами.",26,441,418,50);
   tray.Icon=Icon;tray.Text="Джарвис • Микрофон выключен";tray.DoubleClick+=delegate{Reveal();};pause.Text=mic.Text;pause.Click+=Toggle;
   tray.ContextMenu=new ContextMenu(new[]{new MenuItem("Открыть Джарвис",delegate{Reveal();}),pause,new MenuItem("Выход",delegate{exiting=true;Close();})});tray.Visible=true;
   timeout.Tick+=delegate{Ready();};
@@ -78,7 +80,7 @@ class Jarvis : Form {
    if(WaveIn.DeviceCount==0)throw new Exception("Микрофон не найден");
    if(model==IntPtr.Zero){model=vosk_model_new("vosk-model-small-ru-0.22");if(model==IntPtr.Zero)throw new Exception("Не удалось загрузить модель");}
    if(wake==IntPtr.Zero)wake=Grammar("джарвис|джервис|сервис");
-   if(command==IntPtr.Zero)command=Grammar("отмена|не открывай|открой "+String.Join("|открой ",names)+"|запусти "+String.Join("|запусти ",names));
+   if(command==IntPtr.Zero){command=vosk_recognizer_new(model,16000);if(command==IntPtr.Zero)throw new Exception("Не удалось загрузить распознаватель команд");}
    reply.Load();var capture=new WaveInEvent{DeviceNumber=-1,WaveFormat=new WaveFormat(16000,16,1),BufferMilliseconds=80,NumberOfBuffers=5};input=capture;
    capture.DataAvailable+=Samples;
    capture.RecordingStopped+=delegate{if(input==capture){StopMic();Reveal();MessageBox.Show("Запись остановлена. Проверьте микрофон и включите его снова.");}};
@@ -100,9 +102,18 @@ class Jarvis : Form {
    });
   }
  }
- void Execute(string text){for(int i=0;i<names.Length;i++){
-  if(text!="открой "+names[i]&&text!="запусти "+names[i]&&text!=names[i])continue;
-  if(!permissions[i].Checked){Reveal();MessageBox.Show("Сначала разрешите открывать «"+permissions[i].Text+"» в окне Джарвиса.");return;}
-  try{Process.Start(new ProcessStartInfo(targets[i]){UseShellExecute=true});}catch(Exception ex){MessageBox.Show(ex.Message,"Не удалось открыть");}return;
- }}
+ void Execute(string text){
+  text=System.Text.RegularExpressions.Regex.Replace(text.Trim().ToLowerInvariant().Replace('ё','е'),@"[.,!?;:«»]+"," ");
+  text=System.Text.RegularExpressions.Regex.Replace(text,@"\s+"," ").Trim();
+  if(System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:^|\s)(?:не|отмена|отмени|стоп)(?:\s|$)"))return;
+  int target=-1;
+  for(int i=0;i<aliases.Length;i++){
+   if(!System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:^|\s)(?:"+aliases[i]+@")(?:\s|$)"))continue;
+   if(target>=0&&target!=i)return;
+   target=i;
+  }
+  if(target<0)return;
+  if(!permissions[target].Checked){Reveal();MessageBox.Show("Сначала разрешите открывать «"+permissions[target].Text+"» в окне Джарвиса.");return;}
+  try{Process.Start(new ProcessStartInfo(targets[target]){UseShellExecute=true});}catch(Exception ex){MessageBox.Show(ex.Message,"Не удалось открыть");}
+ }
 }
