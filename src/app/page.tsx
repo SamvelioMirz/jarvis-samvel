@@ -95,17 +95,24 @@ export default function Home() {
     dialog = useRef<HTMLDialogElement>(null),
     hold = useRef(false);
   useEffect(() => {
+    // Restore browser-only preferences after hydration.
+    /* eslint-disable react-hooks/set-state-in-effect */
     S(read("sound", true));
     A(read("allowed", []));
     H(read("history", []));
+    /* eslint-enable react-hooks/set-state-in-effect */
     return () => {
       rec.current?.abort();
       window.speechSynthesis?.cancel();
     };
   }, []);
   useEffect(() => {
-    if (panel) dialog.current?.showModal();
-    else dialog.current?.close();
+    const currentDialog = dialog.current;
+    if (panel) {
+      if (currentDialog && !currentDialog.open) currentDialog.showModal();
+    } else if (currentDialog?.open) {
+      currentDialog.close();
+    }
   }, [panel]);
   function toggleSound() {
     window.speechSynthesis?.cancel();
@@ -636,6 +643,7 @@ export default function Home() {
                 "Открой Ютуб",
                 "Открой Телеграм",
                 "Открой Гугл",
+                "Я хочу поиграть в шахматы",
               ].map((t) => (
                 <div className="row" key={t}>
                   <AudioLines />
@@ -727,7 +735,9 @@ export default function Home() {
               <p>
                 Микрофон включается на одну команду. Браузер может отправлять
                 аудио в службу распознавания речи. Сервер получает текст для
-                разбора. История хранится в этом браузере.
+                разбора; если локальный разбор не справился и на сервере задан
+                OPENAI_API_KEY, текст команды отправляется в OpenAI для выбора
+                поддерживаемого действия. История хранится в этом браузере.
               </p>
             </>
           )}

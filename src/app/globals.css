@@ -339,6 +339,14 @@ section {
 .b4 {
   color: #ef5145;
 }
+.b6 {
+  color: #68bfff;
+  background: #112342;
+}
+.b6 svg {
+  width: 19px;
+  height: 19px;
+}
 dialog {
   margin: auto;
   width: min(460px, 92%);
